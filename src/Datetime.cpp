@@ -70,10 +70,12 @@ bool Datetime::standaloneTimeEnabled = true;
 // - HH:MM:SS is assumed to be today if the time > now, otherwise it is assumed to be tomorrow.
 // - day name is converted to date relative to now
 // - 1st, 2nd, 3rd, ... is converted to date relative to now
+// - formatted month/day without a year advances one year if before today
 // When false,
 // - HH:MM:SS is always today.
 // - day name is always converted to date before now
 // - 1st, 2nd, 3rd, ... is always converted to date before now
+// - formatted month/day without a year stays in the current year
 bool Datetime::timeRelative = true;
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -513,6 +515,12 @@ bool Datetime::parse_formatted (Pig& pig, const std::string& format)
   {
     Datetime now;
     year = now.year ();
+    // Compare calendar dates so that today's date stays in this year,
+    // even when its default midnight (or an explicit time) has passed.
+    if (timeRelative && month != -1 && day != -1 &&
+        (month < now.month () || (month == now.month () && day < now.day ())))
+      ++year;
+
     if (month == -1)
     {
       month = now.month ();

@@ -92,7 +92,7 @@ void testParseError (
 ////////////////////////////////////////////////////////////////////////////////
 int main (int, char**)
 {
-  UnitTest t (3458);
+  UnitTest t (3501);
 
   Datetime iso;
   std::string::size_type start = 0;
@@ -1351,6 +1351,72 @@ int main (int, char**)
         std::string message = "Datetime::timeRelative=false --> " + std::string(month) + " in same year";
         t.ok(test.year() == today.year(), message);
       }
+    }
+
+    {
+      // Yearless month/day formats select this year or next by local date.
+      const bool relative = Datetime::timeRelative;
+      const Datetime today;
+      const Datetime first (today.year (), today.month (), 1);
+      const Datetime last (today.year (), today.month (),
+                           Datetime::daysInMonth (today.year (), today.month ()));
+      const Datetime january (today.year (), 1, 1);
+      const Datetime december (today.year (), 12, 31);
+
+      for (const auto& date : {first, today, last, january, december})
+      {
+        const int expectedYear = date.sameDay (today) || date > today
+                               ? date.year () : date.year () + 1;
+        for (const auto& dateFormat : {"db", "d/m", "M-D"})
+        {
+          const auto input = date.toString (dateFormat);
+          Datetime::timeRelative = true;
+          const Datetime parsed (input, dateFormat);
+          t.ok (parsed.sameDay (Datetime (expectedYear, date.month (), date.day ())),
+                input + " resolves to today or the next occurrence");
+
+          Datetime::timeRelative = false;
+          const Datetime absolute (input, dateFormat);
+          t.ok (absolute.sameDay (Datetime (today.year (), date.month (), date.day ())),
+                input + " stays in the current year when timeRelative=false");
+        }
+      }
+
+      Datetime::timeRelative = true;
+      for (const auto& dateFormat : {"dbY", "d/m/y", "Y-M-D"})
+      {
+        const Datetime past (2020, 1, 1);
+        t.ok (Datetime (past.toString (dateFormat), dateFormat).sameDay (past),
+              std::string (dateFormat) + " preserves an explicit past year");
+      }
+
+      const auto midnight = today.toString ("db") + " 00:00:00";
+      t.ok (Datetime (midnight, "db H:N:S").sameDay (today),
+            "An earlier time today does not advance the year");
+      t.ok (Datetime (today.toString ("b"), "b").sameDay (today.startOfMonth ()),
+            "Month-only formats retain their current-year default");
+      t.ok (Datetime ("1", "d").sameDay (today.startOfMonth ()),
+            "Day-only formats retain their current-month default");
+      t.ok (Datetime ("00:00:00", "H:N:S").sameDay (today),
+            "Time-only formats retain their current-day default");
+
+      for (const auto& input : {"31apr", "30feb", "32jan"})
+      {
+        Datetime invalid;
+        std::string::size_type pos = 0;
+        t.notok (invalid.parse (input, pos, "db"),
+                 std::string (input) + " remains invalid");
+      }
+
+      const int leapYear = today.month () > 2 ? today.year () + 1 : today.year ();
+      Datetime leapDay;
+      std::string::size_type pos = 0;
+      const bool validLeapDay = leapDay.parse ("29feb", pos, "db");
+      t.is (validLeapDay, Datetime::leapYear (leapYear),
+            "February 29 is validated against the selected year");
+      t.is (leapDay._year, leapYear, "February 29 selects at most one year ahead");
+      t.is (leapDay._day, 29, "February 29 is not normalized into March");
+      Datetime::timeRelative = relative;
     }
 
     // This is just a diagnostic dump of all named dates, and is used to verify
